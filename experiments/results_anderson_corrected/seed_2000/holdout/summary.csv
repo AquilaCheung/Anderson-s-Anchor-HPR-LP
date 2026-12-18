@@ -1,0 +1,3 @@
+method,label,n,solved,median_iter_ratio,mean_iter_ratio,median_effective_ratio,mean_effective_ratio,wins,ties,losses,anderson_selected,extra_maps
+base,HPR-LP,64,64,1.0,1.0,1.0,1.0,0,64,0,0.0,0.0
+aa1g5,AA-I guarded m=5,64,64,1.0,0.9841045311100342,1.013373263799246,1.0032542268927105,30,22,12,2.203125,32.5

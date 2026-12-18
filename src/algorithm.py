@@ -146,72 +146,146 @@ def evaluate_base_map(ws, x, y):
     return x_shadow, y_shadow, residual
 
 
+def anderson_mix(
+    current_x: torch.Tensor,
+    current_y: torch.Tensor,
+    current_g: torch.Tensor,
+    history: Sequence[tuple[torch.Tensor, torch.Tensor, torch.Tensor, float]],
+    memory: int,
+    damping: float,
+    regularization: float,
+) -> Optional[tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
+    """Construct an Anderson candidate from true residual differences.
+
+    A history entry is ``(x, y, g, residual)``, where
+    ``g = F((x, y)) - (x, y)`` is the true joint primal-dual fixed-point
+    residual at a previously selected restart point.
+
+    For memory ``m``, the last ``m`` entries are ordered from oldest to
+    newest.  The oldest entry is the base, and each of the remaining
+    ``m - 1`` entries contributes one nonzero secant-difference column:
+
+        DG_l = g[base + l] - g[base]
+        DW_l = w[base + l] - w[base]
+
+    The coefficients solve
+
+        min_a ||g_current + DG a||_2^2 + regularization * ||a||_2^2,
+
+    and the same coefficients are applied to the state differences:
+
+        w_AA = w_current + damping * DW a.
+
+    No residual prediction is used.  The caller must evaluate F(w_AA)
+    and compare its true metric residual with the current residual.
+    """
+    if memory < 2:
+        raise ValueError("Anderson memory must be at least 2.")
+    if len(history) < memory:
+        return None
+
+    selected = history[-memory:]
+    base = selected[0]
+    newer = selected[1:]
+
+    differences_g = torch.stack(
+        [entry[2] - base[2] for entry in newer], dim=1
+    )
+    gram = differences_g.T @ differences_g
+    gram = gram + regularization * torch.eye(
+        gram.shape[0], dtype=gram.dtype, device=gram.device
+    )
+    rhs = -(differences_g.T @ current_g)
+    alpha = torch.linalg.solve(gram, rhs)
+
+    candidate_x = current_x.clone()
+    candidate_y = current_y.clone()
+    for weight, entry in zip(alpha, newer):
+        candidate_x = candidate_x + weight * (entry[0] - base[0])
+        candidate_y = candidate_y + weight * (entry[1] - base[1])
+
+    candidate_x = current_x + damping * (candidate_x - current_x)
+    candidate_y = current_y + damping * (candidate_y - current_y)
+    return candidate_x, candidate_y, alpha
+
+
 def anderson_restart_candidate(
     ws,
     history,
     memory,
     damping,
     regularization,
-    guarded,
-    evaluate_candidate=True,
 ):
+    """Return a candidate protected by its TRUE HPR fixed-point residual.
+
+    ``map_calls`` counts actual calls to :func:`evaluate_base_map`:
+
+    * one call for the current restart anchor;
+    * one more call for the Anderson candidate once ``m`` history points
+      are available.
+
+    The Anderson candidate is always evaluated.  The least-squares fit is
+    used only to construct that candidate, never as a surrogate for its
+    true residual.
+    """
     current_x = ws.x_bar.clone()
     current_y = ws.y_bar.clone()
     shadow_x, shadow_y, current_residual = evaluate_base_map(
         ws, current_x, current_y
     )
+    map_calls = 1
     current_g = torch.cat([shadow_x - current_x, shadow_y - current_y])
     current_pair = (current_x, current_y, current_g, current_residual)
 
     aa_pair = None
     aa_residual = math.nan
-    if history and memory > 1:
-        selected = history[-(memory - 1) :]
-        base = selected[-1]
-        differences_g = torch.stack(
-            [entry[2] - base[2] for entry in selected], dim=1
-        )
+    if len(history) >= memory:
         try:
-            gram = differences_g.T @ differences_g
-            gram = gram + regularization * torch.eye(
-                gram.shape[0], dtype=gram.dtype, device=gram.device
+            mixed = anderson_mix(
+                current_x,
+                current_y,
+                current_g,
+                history,
+                memory,
+                damping,
+                regularization,
             )
-            rhs = -(differences_g.T @ current_g)
-            alpha = torch.linalg.solve(gram, rhs)
-            combination_x = current_x.clone()
-            combination_y = current_y.clone()
-            for weight, entry in zip(alpha, selected):
-                combination_x = combination_x + weight * (entry[0] - base[0])
-                combination_y = combination_y + weight * (entry[1] - base[1])
-            aa_x = current_x + damping * (combination_x - current_x)
-            aa_y = current_y + damping * (combination_y - current_y)
-            aa_shadow_x, aa_shadow_y, aa_residual = evaluate_base_map(
-                ws, aa_x, aa_y
-            )
-            aa_pair = (
-                aa_x,
-                aa_y,
-                torch.cat([aa_shadow_x - aa_x, aa_shadow_y - aa_y]),
-                aa_residual,
-            )
+            if mixed is not None:
+                aa_x, aa_y, _alpha = mixed
+                aa_shadow_x, aa_shadow_y, aa_residual = evaluate_base_map(
+                    ws, aa_x, aa_y
+                )
+                map_calls += 1
+                aa_pair = (
+                    aa_x,
+                    aa_y,
+                    torch.cat(
+                        [aa_shadow_x - aa_x, aa_shadow_y - aa_y]
+                    ),
+                    aa_residual,
+                )
         except RuntimeError:
             aa_pair = None
 
     chosen = current_pair
-    if aa_pair is not None and (not guarded or aa_residual < current_residual):
+    # Both values are TRUE HPR fixed-point residuals; no surrogate is used.
+    if aa_pair is not None and aa_residual < current_residual:
         chosen = aa_pair
 
     history.append(chosen)
     if len(history) > memory:
         del history[:-memory]
-    residuals = {"halpern": current_residual}
+
+    residuals: dict[str, object] = {"halpern": current_residual}
     if aa_pair is not None:
         residuals["anderson"] = aa_residual
+
     return (
         chosen[0].clone(),
         chosen[1].clone(),
         "anderson" if chosen is aa_pair else "halpern",
         residuals,
+        map_calls,
     )
 
 
@@ -435,6 +509,14 @@ def HPRLP(lp, sc, params: HPRLP_parameters) -> HPRLP_results:
     """
     HPR-LP main driver, aligned with Julia `solve`.
     """
+    if params.restart_mode not in {"halpern", "anderson_guarded"}:
+        raise ValueError(
+            "restart_mode must be 'halpern' or 'anderson_guarded'; "
+            f"got {params.restart_mode!r}."
+        )
+    if params.restart_mode == "anderson_guarded" and params.anderson_memory < 2:
+        raise ValueError("Anderson memory must be at least 2.")
+
     t_start_alg = time.time()
 
     # --- Initialization ---
@@ -534,35 +616,29 @@ def HPRLP(lp, sc, params: HPRLP_parameters) -> HPRLP_results:
             candidate_name = "halpern"
             candidate_residuals = {}
             if params.restart_mode == "anderson_guarded":
-                chosen_x, chosen_y, candidate_name, candidate_residuals = (
+                (
+                    chosen_x,
+                    chosen_y,
+                    candidate_name,
+                    candidate_residuals,
+                    map_calls,
+                ) = (
                     anderson_restart_candidate(
                         ws,
                         anderson_history,
-                        max(1, params.anderson_memory),
+                        params.anderson_memory,
                         params.anderson_damping,
                         params.anderson_regularization,
-                        True,
-                        evaluate_candidate=True,
                     )
                 )
-                restart_map_calls += 1 + int("anderson" in candidate_residuals)
+                restart_map_calls += map_calls
                 ws.x_bar.copy_(chosen_x)
                 ws.y_bar.copy_(chosen_y)
-            elif params.restart_mode == "anderson_predicted":
-                chosen_x, chosen_y, candidate_name, candidate_residuals = (
-                    anderson_restart_candidate(
-                        ws,
-                        anderson_history,
-                        max(1, params.anderson_memory),
-                        params.anderson_damping,
-                        params.anderson_regularization,
-                        True,
-                        evaluate_candidate=False,
-                    )
+            elif params.restart_mode != "halpern":
+                raise ValueError(
+                    "restart_mode must be 'halpern' or 'anderson_guarded'; "
+                    f"got {params.restart_mode!r}."
                 )
-                restart_map_calls += 1
-                ws.x_bar.copy_(chosen_x)
-                ws.y_bar.copy_(chosen_y)
 
             if params.record_history:
                 restart_history.append(

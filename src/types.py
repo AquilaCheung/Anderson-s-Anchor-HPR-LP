@@ -20,8 +20,11 @@ class HPRLP_parameters:
     warm_up: bool = True
     print_frequency: int = -1
     compile_kernels: bool = True
+    # "halpern" is the unmodified HPR-LP restart.  "anderson_guarded"
+    # constructs an Anderson candidate and accepts it only when its true
+    # HPR fixed-point residual is strictly smaller than the current one.
     restart_mode: str = "halpern"
-    anderson_memory: int = 3
+    anderson_memory: int = 5
     anderson_damping: float = 1.0
     anderson_regularization: float = 1e-10
     record_history: bool = False

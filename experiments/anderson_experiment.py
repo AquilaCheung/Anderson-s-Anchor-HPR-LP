@@ -27,30 +27,9 @@ PROJECT = base.PROJECT
 METHODS = [
     base.Method("base", "HPR-LP", "halpern"),
     base.Method(
-        "aa1g3",
-        "AA-I guarded m=3",
-        restart_mode="anderson_guarded",
-        anderson_memory=3,
-        anderson_damping=1.0,
-    ),
-    base.Method(
         "aa1g5",
         "AA-I guarded m=5",
         restart_mode="anderson_guarded",
-        anderson_memory=5,
-        anderson_damping=1.0,
-    ),
-    base.Method(
-        "aa1g8",
-        "AA-I guarded m=8",
-        restart_mode="anderson_guarded",
-        anderson_memory=8,
-        anderson_damping=1.0,
-    ),
-    base.Method(
-        "aa1h5",
-        "AA-I unguarded m=5",
-        restart_mode="anderson_hard",
         anderson_memory=5,
         anderson_damping=1.0,
     ),
@@ -58,7 +37,7 @@ METHODS = [
 
 
 def summarize(results: pd.DataFrame, phase: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    n = 12 if phase == "pilot" else 64
+    n = int(results["instance_id"].nunique())
     pivot = results.pivot(index="instance_id", columns="method", values="iter_8")
     work = results.pivot(index="instance_id", columns="method", values="restart_map_calls")
     rows = []
@@ -145,6 +124,15 @@ def plot_results(summary: pd.DataFrame, output: Path) -> None:
     ax.set_xticks(x, block.label, rotation=20, ha="right")
     ax.set_ylabel("Median ratio to HPR-LP")
     ax.set_title("Anderson restart acceleration on held-out instances")
+    plotted = np.concatenate(
+        [
+            block.median_iter_ratio.to_numpy(float),
+            block.median_effective_ratio.to_numpy(float),
+        ]
+    )
+    ax.set_ylim(float(plotted.min()) - 0.012, float(plotted.max()) + 0.012)
+    for bars in ax.containers:
+        ax.bar_label(bars, fmt="%.4f", padding=3, fontsize=9)
     ax.legend(frameon=False)
     ax.grid(axis="y", alpha=0.25)
     fig.tight_layout()
@@ -158,7 +146,7 @@ def write_report(
     paired: pd.DataFrame,
     phase: str,
 ) -> None:
-    n = 12 if phase == "pilot" else 64
+    n = int(summary["n"].iloc[0])
     pi = paired.set_index("method")
     best = summary[summary.method != "base"].sort_values("median_iter_ratio").iloc[0]
     lines = [
@@ -201,6 +189,12 @@ def write_report(
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--phase", choices=("pilot", "holdout"), required=True)
+    parser.add_argument(
+        "--seed-start",
+        type=int,
+        default=1000,
+        help="First seed of an eight-seed holdout batch.",
+    )
     parser.add_argument("--max-iter", type=int, default=20_000)
     parser.add_argument(
         "--output",
@@ -215,7 +209,7 @@ def main() -> None:
         sizes = ("small",)
         split = "pilot"
     else:
-        seeds = tuple(range(1000, 1008))
+        seeds = tuple(range(args.seed_start, args.seed_start + 8))
         sizes = ("small", "medium")
         split = "holdout"
 
@@ -252,6 +246,7 @@ def main() -> None:
         json.dumps(
             {
                 "phase": args.phase,
+                "seed_start": args.seed_start if args.phase == "holdout" else None,
                 "check_interval": 20,
                 "max_iter": args.max_iter,
                 "torch": torch.__version__,

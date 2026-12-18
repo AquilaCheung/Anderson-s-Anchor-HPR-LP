@@ -1,0 +1,8 @@
+{
+  "phase": "holdout",
+  "check_interval": 20,
+  "max_iter": 20000,
+  "torch": "2.11.0+cpu",
+  "scipy": "1.16.1",
+  "platform": "Windows-11-10.0.26300-SP0"
+}

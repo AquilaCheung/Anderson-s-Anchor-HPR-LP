@@ -1,0 +1,355 @@
+% !TEX program = xelatex
+\documentclass[UTF8,fontset=windows,a4paper,11pt]{ctexart}
+
+\usepackage[margin=2.25cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+
+\setlist[itemize]{leftmargin=1.6em,itemsep=0.25em,topsep=0.4em}
+\setlist[enumerate]{leftmargin=1.8em,itemsep=0.25em,topsep=0.4em}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.35em}
+\pagestyle{plain}
+
+\newcommand{\wAA}{w_{\mathrm{AA}}}
+\newcommand{\gAA}{g_{\mathrm{AA}}}
+\newcommand{\wAAj}{w_{\mathrm{AA},j}}
+\newcommand{\gAAj}{g_{\mathrm{AA},j}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries Protected Anderson Restart Acceleration for HPR-LP\\[0.25em]
+  \large Corrected \(m=5\) implementation and 192-instance held-out evaluation\par}
+\end{center}
+
+\begin{center}
+\begin{minipage}{0.93\linewidth}
+\textbf{Abstract.}
+This report describes one Anderson acceleration variant for HPR-LP:
+Type-I-style affine mixing, history length \(m=5\), damping \(\beta=1\),
+Tikhonov regularization, and acceptance only when the \emph{true} HPR
+fixed-point residual of the candidate is strictly smaller than that of the
+current restart point. No predicted-residual or low-cost acceptance mode is
+used. On 192 newly run held-out instances, Anderson reduces the paired mean
+outer-iteration ratio to \(0.9774\), about \(2.26\%\) fewer iterations on
+average. The paired median ratio is \(1.0000\), with \(93\) wins, \(61\)
+ties, and \(38\) losses. After charging every actual
+\(F\)-evaluation, the mean equivalent-work ratio is \(0.9968\), while its
+median is \(1.0098\). The measured benefit is therefore small and is not a
+uniform wall-clock speedup.
+\end{minipage}
+\end{center}
+
+\section{Scope and relation to the earlier report}
+
+The earlier draft mixed three different restart modes: a true-residual
+guarded method, a least-squares residual-prediction method, and an
+unprotected method. The repository did not implement them as described:
+the ``predicted'' branch evaluated the candidate with the true HPR map and
+compared true residuals, while its counter charged only one mapping. The
+history slice also produced only three nonzero difference directions for
+\(m=5\).
+
+Those observations have no role in the method evaluated here. The present
+implementation keeps only
+\begin{itemize}
+  \item ordinary Halpern restart: \texttt{halpern};
+  \item guarded Anderson restart: \texttt{anderson\_guarded}.
+\end{itemize}
+The predicted/low-cost experiment was removed. Any unsupported restart mode
+raises an error instead of silently reverting to the baseline. The default
+Anderson memory is \(m=5\).
+
+\section{Anderson candidate construction}
+
+Let \(F\) denote the base HPR mapping at a restart checkpoint and let
+\(w_j\) be the current joint primal-dual state. Define the true fixed-point
+residual and the HPR metric residual by
+\begin{equation}
+  g_j=F(w_j)-w_j,\qquad r_F(w_j)=\lVert g_j\rVert_{\mathcal M}.
+\end{equation}
+The history contains the last \(m\) \emph{actually selected} restart points
+and their true residuals. For the current checkpoint \(j\), write the
+history as
+\begin{equation}
+  (w_{j-m},g_{j-m}),\ldots,(w_{j-1},g_{j-1}).
+\end{equation}
+The oldest history point is the base. For \(l=1,\ldots,m-1\), form
+\begin{align}
+  \Delta w_l &= w_{j-m+l}-w_{j-m},\\
+  \Delta g_l &= g_{j-m+l}-g_{j-m},
+\end{align}
+and collect them into
+\begin{equation}
+  \Delta W_j=[\Delta w_1,\ldots,\Delta w_{m-1}],\qquad
+  \Delta G_j=[\Delta g_1,\ldots,\Delta g_{m-1}].
+\end{equation}
+Thus \(m=5\) gives exactly four columns before any rank deficiency is
+considered; there is no zero column and the oldest stored point is not
+discarded.
+
+The coefficients solve the small \(L_2\)-regularized least-squares problem
+\begin{equation}
+  \alpha_j
+  =
+  \arg\min_{\alpha\in\mathbb R^{m-1}}
+  \left\lVert g_j+\Delta G_j\alpha\right\rVert_2^2
+  +
+  \rho\lVert\alpha\rVert_2^2.
+\end{equation}
+Equivalently, they satisfy
+\begin{equation}
+  \left(\Delta G_j^{T}\Delta G_j+\rho I\right)\alpha_j
+  =
+  -\Delta G_j^{T}g_j.
+\end{equation}
+The Anderson candidate applies the same coefficients to the measured state
+differences:
+\begin{equation}
+  \boxed{\displaystyle
+  \wAAj
+  =
+  w_j+\beta\sum_{l=1}^{m-1}\alpha_{j,l}\Delta w_l.
+  }
+\end{equation}
+Here \(\beta=1\). This is the sign convention used by both the derivation
+above and the code: the residual model is \(g_j+\Delta G_j\alpha\approx0\),
+and the state moves by \(+\Delta W_j\alpha\).
+
+\paragraph{Warm-up.}
+No candidate is formed until \(m=5\) true history points are available.
+During this warm-up the current anchor is evaluated and stored. From the
+sixth eligible restart onward, a candidate is constructed. This removes
+the previous implementation's one-entry zero difference and guarantees
+that \(m\) has the same meaning in the equations, code, and tests.
+
+\section{True-residual safeguard and actual work}
+
+The least-squares value is used only to construct \(\wAAj\); it is never
+used as a surrogate for the candidate's residual. The implementation
+evaluates
+\begin{equation}
+  F(\wAAj),\qquad
+  \gAAj=F(\wAAj)-\wAAj,
+\end{equation}
+and accepts the candidate only if
+\begin{equation}
+  \boxed{\displaystyle r_F(\wAAj)<r_F(w_j).}
+\end{equation}
+Otherwise it falls back to the current restart point. The selected point
+and its true residual, not a predicted residual, become the new history
+entry. This guard makes the accepted candidate no worse in the fixed-point
+metric at that checkpoint. It is not a global convergence theorem and does
+not guarantee fewer iterations on every instance.
+
+Mapping calls are counted where they actually occur:
+\begin{itemize}
+  \item during warm-up: one call, \(F(w_j)\);
+  \item after warm-up: two calls, \(F(w_j)\) and \(F(\wAAj)\);
+  \item a rejected candidate still incurs both calls.
+\end{itemize}
+The stored result \texttt{restart\_map\_calls} is therefore an observed
+count, not a mode-dependent charge chosen in the outer loop.
+
+\section{Implementation checks}
+
+The repository now contains six unit tests covering:
+\begin{enumerate}
+  \item \(m=5\) produces four nonzero difference columns and an exact
+        solution on a linear test system;
+  \item fewer than five true history points cannot form a candidate;
+  \item a candidate with smaller true residual is accepted;
+  \item a candidate with larger true residual is rejected;
+  \item warm-up counts only the current-anchor mapping;
+  \item the default Anderson memory is five.
+\end{enumerate}
+An end-to-end pilot also verified the work identity. For example, a run
+with 16 restarts and \(m=5\) has five warm-up restarts with one call each
+and eleven later restarts with two calls each:
+\begin{equation}
+  5\times1+11\times2=27
+  \quad\text{actual mapping calls}.
+\end{equation}
+The raw run records this value as \(27\).
+
+\section{Experimental protocol}
+
+The experiments use the repository's self-contained synthetic
+equality-constrained box-LP generator. Each 64-instance batch contains
+four families (baseline, ill-scaled, near-dependent, hybrid), two sizes
+(\(40\times120\) and \(80\times200\)), and eight seeds. Three disjoint
+batches use seeds \(1000\!-\!1007\), \(2000\!-\!2007\), and
+\(3000\!-\!3007\), giving 192 instances.
+
+Both HPR-LP and guarded Anderson \(m=5\) are run on the same instance with
+the same settings:
+\begin{itemize}
+  \item Windows 11, CPU PyTorch \(2.11.0\), SciPy \(1.16.1\);
+  \item restart check interval 20;
+  \item KKT relative-residual target \(10^{-8}\);
+  \item maximum 20,000 outer iterations;
+  \item damping \(\beta=1\), regularization \(10^{-10}\).
+\end{itemize}
+All experiments were rerun after the code correction; no numerical result
+from the old low-cost report is reused.
+
+\section{Results on 192 held-out instances}
+\label{sec:results}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Combined held-out results. Ratios compare guarded Anderson with
+HPR-LP on the same instance; lower is better.}
+\label{tab:combined}
+\begin{tabular}{lrr}
+\toprule
+Metric & HPR-LP & Guarded Anderson, \(m=5\) \\
+\midrule
+Solved to \(10^{-8}\) & 191/192 & 191/192 \\
+Absolute median outer iterations & 1640 & 1600 \\
+Absolute mean outer iterations & 2394.1 & 2323.3 \\
+Paired median iteration ratio & 1.0000 & 1.0000 \\
+Paired mean iteration ratio & 1.0000 & \textbf{0.9774} \\
+Paired geometric-mean iteration ratio & 1.0000 & 0.9705 \\
+Iteration wins/ties/losses & -- & 93/61/38 \\
+Mean actual restart mappings & 0.0 & 32.27 \\
+Median equivalent-work ratio & 1.0000 & 1.0098 \\
+Mean equivalent-work ratio & 1.0000 & \textbf{0.9968} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth]
+  {../experiments/results_anderson_corrected/combined_192/anderson_median_ratio.png}
+\caption{Median ratios to HPR-LP on the same 192 instances. The outer
+iteration median ratio is \(1.0000\); the median equivalent-work ratio
+is \(1.0098\), so the plotted red bar lies above the baseline line.}
+\label{fig:ratios}
+\end{figure}
+
+\paragraph{How many iterations are saved?}
+Three statistics answer this in different ways:
+\begin{itemize}
+  \item The mean of the 192 per-instance ratios is \(0.97743\), so the
+        \emph{paired mean reduction} is \(2.257\%\).
+  \item The absolute mean is \(2394.06\) for HPR-LP and \(2323.33\) for
+        Anderson, a reduction of \(70.73\) iterations per instance, or
+        \(2.954\%\). The two percentages differ because averaging ratios
+        weights every instance equally as a percentage, whereas comparing
+        absolute means weights each instance by its iteration count.
+  \item The absolute median falls from 1640 to 1600, saving 40 outer
+        iterations, or \(2.439\%\). The paired median ratio itself is
+        \(1.0000\): slightly more than half the instances have no strict
+        improvement.
+\end{itemize}
+
+The distribution is mixed rather than uniformly improved:
+\[
+  93\text{ wins},\qquad 61\text{ ties},\qquad 38\text{ losses}.
+\]
+Thus a statement that ``Anderson always saves about 2.3\%'' would be
+incorrect. The mean decreases, but the typical paired comparison is
+unchanged and 38 instances require more outer iterations.
+
+\paragraph{Actual equivalent work.}
+Let \(I_m\) be outer iterations and \(C_m\) the actual number of restart
+mappings for method \(m\). The diagnostic is
+\begin{equation}
+  W_m=I_m+C_m,
+  \qquad
+  \frac{W_{\mathrm{AA}}}{W_{\mathrm{HPR}}}
+  =
+  \frac{I_{\mathrm{AA}}+C_{\mathrm{AA}}}
+       {I_{\mathrm{HPR}}+C_{\mathrm{HPR}}}.
+\end{equation}
+The mean ratio is \(0.9968\), only \(0.324\%\) below one. The median ratio
+is \(1.0098\), about \(0.98\%\) above one. Anderson incurs a mean
+\(32.27\) mapping calls per instance, which consumes almost all of the
+iteration-count gain on this proxy metric. This is not a wall-clock
+measurement; one mapping and one iteration need not have equal physical
+cost.
+
+\section{Stability across seed batches and problem families}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Results for each independent 64-instance seed batch.}
+\begin{tabular}{lrrrrrr}
+\toprule
+Seeds & Median ratio & Mean ratio & Geom.\ ratio & Mean work ratio &
+W/T/L \\
+\midrule
+1000--1007 & 0.9891 & 0.9828 & 0.9775 & 1.0013 & 34/19/11 \\
+2000--2007 & 1.0000 & 0.9841 & 0.9751 & 1.0033 & 30/22/12 \\
+3000--3007 & 1.0000 & 0.9654 & 0.9589 & 0.9857 & 29/20/15 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All three paired mean iteration ratios are below one, but the median is
+strictly below one only in the first batch. Mean equivalent work is above
+one in two batches and below one only in the third. The direction of the
+outer-iteration mean is stable; a general median or work reduction is not.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Results by problem family over all 192 instances.}
+\begin{tabular}{lrrrrrr}
+\toprule
+Family & Median ratio & Mean ratio & Mean work ratio & W/T/L \\
+\midrule
+baseline & 0.9947 & 0.9968 & 1.0183 & 24/17/7 \\
+ill-scaled & 1.0000 & 0.9795 & 0.9986 & 22/16/10 \\
+near-dependent & 0.9912 & 0.9743 & 0.9930 & 25/12/11 \\
+hybrid & 1.0000 & 0.9592 & 0.9772 & 22/16/10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The largest mean iteration reductions occur in hybrid and
+near-dependent instances. The baseline family improves slightly in
+iterations on average but worsens in equivalent work because of the
+additional mappings. No family shows a large, uniform reduction.
+
+\section{Interpretation and limitations}
+
+The new 192-instance experiment supports the following narrow conclusion:
+the corrected, truly guarded Anderson restart reduces the average number
+of outer iterations by \(2.26\%\) in paired-ratio mean, with a
+\(2.95\%\) reduction in geometric mean and an absolute mean saving of
+70.7 iterations. The median paired ratio is exactly one, the win/tie/loss
+record is mixed, and the work proxy improves only \(0.32\%\) on average
+while worsening at the median.
+
+The experiment is a controlled synthetic study, not a benchmark on the
+large public LP collections used in the original HPR-LP paper. It uses a
+CPU implementation and does not measure wall-clock time. The safeguard is
+a per-restart residual test and does not establish a new convergence or
+iteration-complexity theorem. Finally, the report makes no claim about
+predicted or low-cost Anderson: that method is not part of this
+implementation or evaluation.
+
+\section{Reproducibility}
+
+Combined raw results, summaries, paired statistics, metadata, and the
+plotted figure are under
+\texttt{experiments/results\_anderson\_corrected/combined\_192}.
+The combined raw file contains 384 rows: 192 instances times two methods.
+The three source batch directories are recorded in
+\texttt{batch\_sources.json}. Unit tests run with
+\begin{center}
+\texttt{python -m unittest discover -s tests -v}.
+\end{center}
+
+\end{document}
