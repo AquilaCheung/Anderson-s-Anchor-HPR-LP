@@ -1,0 +1,3 @@
+instance_id,family,size,seed,m,n,density,condition_proxy_a,split,method,status,error,iter,iter_4,iter_6,iter_8,final_residual,primal_obj,gap,restarts,anderson_selected,restart_map_calls,elapsed_sec,timestamp
+hybrid-medium-1003,hybrid,medium,1003,80,200,0.04,9.167166974615705,report,base,OPTIMAL,,35220,720,19280,35220,9.934505527778102e-09,-100.85934251085966,2.7100272929187948e-11,45,0,0,2.8136551000061445,2026-12-25T13:47:23+0800
+hybrid-medium-1003,hybrid,medium,1003,80,200,0.04,9.167166974615705,report,aa1g5,OPTIMAL,,23520,720,19260,23520,7.762666704674157e-09,-100.8593424620386,4.374920480502527e-11,39,4,73,1.900407399982214,2026-12-25T13:47:25+0800

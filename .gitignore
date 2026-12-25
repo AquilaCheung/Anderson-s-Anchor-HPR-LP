@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+tmp/
+reports/*.aux
+reports/*.log
+reports/*.out
+reports/*.synctex.gz

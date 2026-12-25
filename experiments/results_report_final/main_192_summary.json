@@ -1,0 +1,16 @@
+{
+  "instances": 192,
+  "base_solved": 192,
+  "aa_solved": 192,
+  "base_absolute_median": 1640.0,
+  "aa_absolute_median": 1600.0,
+  "base_absolute_mean": 2473.3333333333335,
+  "aa_absolute_mean": 2341.6666666666665,
+  "paired_median_ratio": 1.0,
+  "paired_mean_ratio": 0.9757006126732332,
+  "paired_geomean_ratio": 0.9684209706229259,
+  "wins": 94,
+  "ties": 60,
+  "losses": 38,
+  "mean_aa_mappings": 32.302083333333336
+}

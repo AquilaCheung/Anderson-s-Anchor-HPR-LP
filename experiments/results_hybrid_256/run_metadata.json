@@ -1,0 +1,15 @@
+{
+  "family": "hybrid",
+  "seed_start": 10000,
+  "seed_count": 128,
+  "seeds": "10000-10127",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "max_iter": 1000000,
+  "check_interval": 20,
+  "torch": "2.11.0+cpu",
+  "scipy": "1.16.1",
+  "platform": "Windows-11-10.0.26300-SP0"
+}

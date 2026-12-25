@@ -1,0 +1,66 @@
+{
+  "all": {
+    "instances": 256,
+    "medium_percent": 50.0,
+    "median_base_iterations": 2030.0,
+    "mean_accepted": 2.15625,
+    "mean_acceptance_rate_after_warmup": 0.1530368689630075,
+    "mean_restarts": 19.08984375,
+    "median_condition_number": 58.66989448656316,
+    "median_row_scale_contrast": 34.76429027610821,
+    "median_frobenius_norm": 46.924749827377525
+  },
+  "at_least_10pct": {
+    "instances": 45,
+    "medium_percent": 57.77777777777777,
+    "median_base_iterations": 2920.0,
+    "mean_accepted": 3.4444444444444446,
+    "mean_acceptance_rate_after_warmup": 0.2378568751103188,
+    "mean_restarts": 19.866666666666667,
+    "median_condition_number": 60.72581976683444,
+    "median_row_scale_contrast": 32.820237176553825,
+    "median_frobenius_norm": 47.903130085199756
+  },
+  "at_least_20pct": {
+    "instances": 22,
+    "medium_percent": 63.63636363636363,
+    "median_base_iterations": 4060.0,
+    "mean_accepted": 4.2727272727272725,
+    "mean_acceptance_rate_after_warmup": 0.275974071893549,
+    "mean_restarts": 21.318181818181817,
+    "median_condition_number": 63.13138350814019,
+    "median_row_scale_contrast": 40.931115476396016,
+    "median_frobenius_norm": 49.06514685575962
+  },
+  "at_least_33pct": {
+    "instances": 5,
+    "medium_percent": 60.0,
+    "median_base_iterations": 4460.0,
+    "mean_accepted": 5.0,
+    "mean_acceptance_rate_after_warmup": 0.31930868838763576,
+    "mean_restarts": 20.8,
+    "median_condition_number": 92.18078806089801,
+    "median_row_scale_contrast": 86.1377385000837,
+    "median_frobenius_norm": 59.68956271278655
+  },
+  "at_least_40pct": {
+    "instances": 4,
+    "medium_percent": 75.0,
+    "median_base_iterations": 5210.0,
+    "mean_accepted": 5.25,
+    "mean_acceptance_rate_after_warmup": 0.3158025271512114,
+    "mean_restarts": 21.75,
+    "median_condition_number": 118.34825106215699,
+    "median_row_scale_contrast": 108.41889906000924,
+    "median_frobenius_norm": 61.427487047240156
+  },
+  "top_instance_acceptance_range": [
+    4,
+    6
+  ],
+  "top_instance_restart_mean": 20.8,
+  "slower_instances": 56,
+  "slower_mean_accepted": 2.8392857142857144,
+  "spearman_saving_vs_accepted": 0.27618074864822684,
+  "spearman_saving_vs_log_condition": 0.09324534724432057
+}
